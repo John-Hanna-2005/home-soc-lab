@@ -1,0 +1,26 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "soclab"
+version = "0.1.0"
+description = "Runs the lab's Sigma rules against Loki"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["pysigma>=2.5,<3", "pysigma-backend-loki>=0.17,<0.18"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pyyaml>=6", "ruff>=0.6"]
+
+[project.scripts]
+soclab = "soclab.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

@@ -1,0 +1,6 @@
+# Weak on purpose: password logins, a guessable password and no rate limiting.
+PasswordAuthentication yes
+PermitRootLogin no
+PerSourcePenalties no
+MaxStartups 100
+LogLevel INFO

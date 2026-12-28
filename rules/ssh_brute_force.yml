@@ -1,0 +1,50 @@
+title: Failed SSH Login
+id: 5e0c4d0a-7a4c-4d5e-9b0a-0b8f4b6f9c11
+name: ssh_failed_login
+status: experimental
+description: One failed SSH password. Normal by itself, so other rules count it.
+logsource:
+  product: linux
+  service: sshd
+detection:
+  selection:
+    event: failed_login
+  condition: selection
+level: informational
+---
+title: SSH Brute Force
+id: 9b1b1c62-0f4e-4a53-8a44-3f0d8f1f2a10
+status: experimental
+description: One address fails to log in at least 10 times in 5 minutes.
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+falsepositives:
+  - A script or backup job using an old password
+correlation:
+  type: event_count
+  rules: [ssh_failed_login]
+  group-by: [src_ip]
+  timespan: 5m
+  condition:
+    gte: 10
+level: high
+---
+title: SSH Password Spraying
+id: 2f6a3b0e-4c4f-4a0e-9a3c-6b1d3a0f7e25
+status: experimental
+description: One address fails to log in to at least 5 different accounts in 5 minutes.
+tags:
+  - attack.credential-access
+  - attack.t1110.003
+falsepositives:
+  - A shared gateway or jump host that many people log in through
+correlation:
+  type: value_count
+  rules: [ssh_failed_login]
+  group-by: [src_ip]
+  timespan: 5m
+  condition:
+    field: user
+    gte: 5
+level: high
