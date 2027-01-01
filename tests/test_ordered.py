@@ -64,6 +64,14 @@ def test_other_sequences_stay_quiet(monkeypatch, capsys, failures, logins, sourc
     assert detect(capsys)[1] == []
 
 
+def test_the_login_window_uses_lokis_clock(monkeypatch):
+    asked = {}
+    monkeypatch.setattr(cli, "get", lambda url, endpoint, **params: asked.update(params) or [])
+    cli.query_events("http://loki", "{}", 300)
+    assert asked["since"] == "300s"
+    assert "start" not in asked and "end" not in asked
+
+
 def test_too_many_logins_to_check_is_never_a_pass(monkeypatch, capsys):
     fake_loki(monkeypatch, failures=[], logins=[900] * cli.EVENT_LIMIT)
     assert cli.main(["detect", "--rules", str(RULES)]) == 2
