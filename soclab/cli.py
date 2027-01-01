@@ -3,7 +3,6 @@
 import argparse
 import json
 import sys
-import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -27,15 +26,8 @@ def query_loki(base_url: str, query: str, at: int | None = None) -> list[dict]:
 
 def query_events(base_url: str, query: str, seconds: int) -> list[tuple[int, dict]]:
     """Return (nanoseconds, labels) for each matching event of the last `seconds`, oldest first."""
-    end = time.time_ns()
-    streams = get(
-        base_url,
-        "query_range",
-        query=query,
-        start=end - seconds * 1_000_000_000,
-        end=end,
-        limit=EVENT_LIMIT,
-    )
+    # `since` counts back from Loki's clock, which stamped the events, not from this one.
+    streams = get(base_url, "query_range", query=query, since=f"{seconds}s", limit=EVENT_LIMIT)
     events = [(int(at), stream["stream"]) for stream in streams for at, _ in stream["values"]]
     if len(events) >= EVENT_LIMIT:
         raise ValueError(f"{EVENT_LIMIT} or more events to check, so some could be missing")
