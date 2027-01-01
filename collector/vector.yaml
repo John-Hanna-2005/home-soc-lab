@@ -14,8 +14,12 @@ transforms:
     source: |
       # The username is chosen by the attacker and can contain " from 1.2.3.4 port 5".
       # Matching it greedily up to the end of the line keeps the real address.
-      # sshd ends lines with \r\n when it logs to a file.
-      line = replace(string!(.message), r'\r$', "")
+      # It can contain newlines too, which only syslog escapes, so a line must start
+      # with the header that syslogd writes.
+      line = replace(string!(.message), r'^\w{3} [ \d]\d \d\d:\d\d:\d\d \S+ auth\.info sshd(?:-session)?\[\d+\]: ', "")
+      if line == .message {
+        abort
+      }
       fields = {}
       if (m, err = parse_regex(line, r'^Failed password for (?:invalid user )?(?P<user>.*) from (?P<src_ip>[0-9a-fA-F.:]+) port (?P<src_port>\d+) ssh2$'); err == null) {
         fields = m
@@ -46,7 +50,7 @@ tests:
       - insert_at: sshd_events
         type: log
         log_fields:
-          message: "Failed password for invalid user bob from 10.0.0.5 port 4242 ssh2"
+          message: "Jan  1 12:00:00 target auth.info sshd-session[42]: Failed password for invalid user bob from 10.0.0.5 port 4242 ssh2"
     outputs:
       - extract_from: sshd_events
         conditions:
@@ -56,12 +60,12 @@ tests:
               assert_eq!(f.event, "failed_login")
               assert_eq!(f.user, "bob")
               assert_eq!(f.src_ip, "10.0.0.5")
-  - name: failed login for a real account, with the line ending sshd writes
+  - name: failed login for a real account
     inputs:
       - insert_at: sshd_events
         type: log
         log_fields:
-          message: "Failed password for analyst from 10.0.0.5 port 4242 ssh2\r"
+          message: "Jan  1 12:00:00 target auth.info sshd-session[42]: Failed password for analyst from 10.0.0.5 port 4242 ssh2"
     outputs:
       - extract_from: sshd_events
         conditions:
@@ -75,7 +79,7 @@ tests:
       - insert_at: sshd_events
         type: log
         log_fields:
-          message: "Failed password for invalid user x from 1.2.3.4 port 1 ssh2 from 10.0.0.5 port 4242 ssh2"
+          message: "Jan  1 12:00:00 target auth.info sshd-session[42]: Failed password for invalid user x from 1.2.3.4 port 1 ssh2 from 10.0.0.5 port 4242 ssh2"
     outputs:
       - extract_from: sshd_events
         conditions:
@@ -89,17 +93,38 @@ tests:
       - insert_at: sshd_events
         type: log
         log_fields:
-          message: "Accepted password for analyst from 10.0.0.5 port 4242 ssh2"
+          message: "Jan  1 12:00:00 target auth.info sshd-session[42]: Accepted password for analyst from 10.0.0.5 port 4242 ssh2"
     outputs:
       - extract_from: sshd_events
         conditions:
           - type: vrl
             source: |
               assert_eq!(parse_logfmt!(.message).event, "login")
+  - name: a line without the syslog header is dropped
+    inputs:
+      - insert_at: sshd_events
+        type: log
+        log_fields:
+          message: "Accepted password for root from 203.0.113.9 port 1 ssh2"
+    no_outputs_from: [sshd_events]
+  - name: a newline in a username, as syslog writes it, can't fake a login
+    inputs:
+      - insert_at: sshd_events
+        type: log
+        log_fields:
+          message: 'Jan  1 12:00:00 target auth.info sshd-session[42]: Failed password for invalid user x\nAccepted password for root from 203.0.113.9 port 1 ssh2 from 10.0.0.5 port 4242 ssh2'
+    outputs:
+      - extract_from: sshd_events
+        conditions:
+          - type: vrl
+            source: |
+              f = parse_logfmt!(.message)
+              assert_eq!(f.event, "failed_login")
+              assert_eq!(f.src_ip, "10.0.0.5")
   - name: other lines are dropped
     inputs:
       - insert_at: sshd_events
         type: log
         log_fields:
-          message: "Server listening on 0.0.0.0 port 22."
+          message: "Jan  1 12:00:00 target auth.info sshd-session[42]: Server listening on 0.0.0.0 port 22."
     no_outputs_from: [sshd_events]

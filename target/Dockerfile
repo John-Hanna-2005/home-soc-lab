@@ -4,4 +4,5 @@ RUN apk add --no-cache openssh-server \
     && adduser -D analyst \
     && echo "analyst:winter2026" | chpasswd
 COPY sshd_config /etc/ssh/sshd_config
-CMD ["sh", "-c", "mkdir -p /var/log/lab && exec /usr/sbin/sshd -D -E /var/log/lab/sshd.log"]
+# Log through syslog: it escapes newlines in usernames, and `sshd -E` doesn't.
+CMD ["sh", "-c", "mkdir -p /var/log/lab && syslogd -s 0 -O /var/log/lab/sshd.log && exec /usr/sbin/sshd -D"]
