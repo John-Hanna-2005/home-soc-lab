@@ -39,7 +39,7 @@ Browse the logs in Grafana at http://127.0.0.1:3000 under **Explore**, with the 
 | SSH Password Spraying | [T1110.003](https://attack.mitre.org/techniques/T1110/003/) | fails to log in to 5 or more accounts | `attacker password-spray` |
 | SSH Login After Brute Force (critical) | [T1110.001](https://attack.mitre.org/techniques/T1110/001/), [T1078](https://attack.mitre.org/techniques/T1078/) | fails to log in 10 or more times, then logs in | `attacker brute-force` |
 
-`attacker typo` makes two mistakes and then logs in. It should raise nothing.
+`attacker typo` makes two mistakes and then logs in. It should raise nothing. `attacker old-password` logs in and then keeps failing, so it raises the brute force alert but not the critical one.
 
 The rules are in `rules/`. `soclab queries` shows the Loki queries each one turns into.
 
