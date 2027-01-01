@@ -26,6 +26,7 @@ soclab detect
 
 ```
 [HIGH] SSH Brute Force (T1110.001) src_ip=172.18.0.3 count=11
+[CRITICAL] SSH Login After Brute Force (T1110.001, T1078) src_ip=172.18.0.3 user=analyst count=11
 ```
 
 Browse the logs in Grafana at http://127.0.0.1:3000 under **Explore**, with the query `{job="sshd"}`. To stop the lab and delete its data, run `docker compose --profile attack down -v`.
@@ -36,10 +37,20 @@ Browse the logs in Grafana at http://127.0.0.1:3000 under **Explore**, with the 
 | --- | --- | --- | --- |
 | SSH Brute Force | [T1110.001](https://attack.mitre.org/techniques/T1110/001/) | fails to log in 10 or more times | `attacker brute-force` |
 | SSH Password Spraying | [T1110.003](https://attack.mitre.org/techniques/T1110/003/) | fails to log in to 5 or more accounts | `attacker password-spray` |
+| SSH Login After Brute Force (critical) | [T1110.001](https://attack.mitre.org/techniques/T1110/001/), [T1078](https://attack.mitre.org/techniques/T1078/) | fails to log in 10 or more times, then logs in | `attacker brute-force` |
 
 `attacker typo` makes two mistakes and then logs in. It should raise nothing.
 
-The rules are in `rules/`. `soclab queries` shows the Loki query each one turns into.
+The rules are in `rules/`. `soclab queries` shows the Loki queries each one turns into.
+
+### Ordered detections
+
+"Failures, then a login" is a Sigma `temporal_ordered` correlation. The Loki backend only converts unordered `temporal` correlations, which would also fire when the login came first. So `soclab detect` checks the order itself:
+
+1. It fetches the successful logins from the last 5 minutes.
+2. For each one, it runs the brute force query as of the time of that login, and alerts if the same address matches. `count` is the number of failures in the 5 minutes up to the login.
+
+It accepts only this shape of ordered rule (a correlation followed by an event, with the same grouping and timespan) and refuses to load any other. Grafana and other Sigma tools don't get a single query for this rule.
 
 ## Safety
 
@@ -57,6 +68,9 @@ The rules are in `rules/`. `soclab queries` shows the Loki query each one turns 
 - SSH is the only log source so far.
 - Counting by address misses an attack spread over many addresses.
 - `soclab detect` checks the last 5 minutes when you run it. Nothing runs on a schedule yet.
+- The order of events comes from when Vector read each line, because the `sshd` log lines here carry no time of their own. If Vector is stopped and catches up later, old events look recent.
+- A login from one address after failures from another isn't connected to them.
+- With 5,000 or more successful logins in 5 minutes, the ordered check reports that it couldn't finish (exit code 2).
 
 ## Tests
 

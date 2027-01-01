@@ -45,6 +45,6 @@ scenario() {
 "${compose[@]}" --profile attack build --quiet
 "${compose[@]}" run --rm --no-deps -T collector test /etc/vector/vector.yaml
 scenario typo 3
-scenario brute-force 12 "SSH Brute Force"
+scenario brute-force 12 "SSH Brute Force" "SSH Login After Brute Force"
 scenario password-spray 8 "SSH Password Spraying"
 echo "all scenarios passed"
