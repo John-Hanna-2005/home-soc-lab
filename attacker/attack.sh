@@ -37,8 +37,17 @@ case "${1:-}" in
             login analyst winter2025
         done
         ;;
+    forged-log)
+        # Usernames with line breaks, trying to write log lines that blame another address
+        # for a brute force and a login. It should raise nothing.
+        fake='Failed password for root from 203.0.113.9 port 1 ssh2'
+        for _ in 1 2 3 4; do
+            login "$(printf 'x\n%s\n%s\ny' "$fake" "$fake")" nope
+        done
+        login "$(printf 'x\nAccepted password for root from 203.0.113.9 port 1 ssh2\ny')" nope
+        ;;
     *)
-        echo "usage: attack brute-force | password-spray | typo | old-password" >&2
+        echo "usage: attack brute-force | password-spray | typo | old-password | forged-log" >&2
         exit 2
         ;;
 esac

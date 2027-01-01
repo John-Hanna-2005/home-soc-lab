@@ -39,7 +39,7 @@ Browse the logs in Grafana at http://127.0.0.1:3000 under **Explore**, with the 
 | SSH Password Spraying | [T1110.003](https://attack.mitre.org/techniques/T1110/003/) | fails to log in to 5 or more accounts | `attacker password-spray` |
 | SSH Login After Brute Force (critical) | [T1110.001](https://attack.mitre.org/techniques/T1110/001/), [T1078](https://attack.mitre.org/techniques/T1078/) | fails to log in 10 or more times, then logs in | `attacker brute-force` |
 
-`attacker typo` makes two mistakes and then logs in. It should raise nothing. `attacker old-password` logs in and then keeps failing, so it raises the brute force alert but not the critical one.
+`attacker typo` makes two mistakes and then logs in. It should raise nothing. `attacker old-password` logs in and then keeps failing, so it raises the brute force alert but not the critical one. `attacker forged-log` puts fake log lines in its usernames and should raise nothing.
 
 The rules are in `rules/`. `soclab queries` shows the Loki queries each one turns into.
 
@@ -61,14 +61,16 @@ It accepts only this shape of ordered rule (a correlation followed by an event, 
 ## Notes on parsing
 
 - **Usernames are attacker input.** Someone can try to log in as `x from 1.2.3.4 port 1 ssh2` to fake the address in the log. The parser reads the address from the end of the line, and a test covers this.
-- **`sshd` writes `\r\n` line endings** when it logs to a file. An early version of the parser missed every failed login because of that, while its tests passed on cleaned-up lines. The attack tests exist to catch that kind of gap.
+- **Usernames can contain line breaks.** When `sshd` logs to its own file (`-E`), they are written as they are, so one login attempt could forge whole log lines and blame another address. The target logs through syslog, which escapes them, and the parser drops lines without the syslog header.
+- **Test with real logs.** An early version of the parser missed every failed login because of line endings, while its tests passed on cleaned-up lines. The attack tests exist to catch that kind of gap.
 
 ## Limitations
 
 - SSH is the only log source so far.
 - Counting by address misses an attack spread over many addresses.
 - `soclab detect` checks the last 5 minutes when you run it. Nothing runs on a schedule yet.
-- The order of events comes from when Vector read each line, because the `sshd` log lines here carry no time of their own. If Vector is stopped and catches up later, old events look recent.
+- The order of events comes from when Vector read each line, not from the timestamp in the log line, which is only to the second. If Vector is stopped and catches up later, old events look recent.
+- Someone with a shell on the target can write their own lines to syslog, so the alerts can't be trusted about what happens after a break-in.
 - A login from one address after failures from another isn't connected to them.
 - With 5,000 or more successful logins in 5 minutes, the ordered check reports that it couldn't finish (exit code 2).
 
