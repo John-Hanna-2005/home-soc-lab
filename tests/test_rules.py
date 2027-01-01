@@ -27,12 +27,15 @@ def test_every_alert_is_loaded_with_a_technique_and_false_positives():
 
 
 def test_queries_read_only_the_sshd_stream():
-    assert all('{job="sshd"}' in d.query for d in rules.load(RULES))
+    detections = rules.load(RULES)
+    queries = [q for d in detections for q in (d.query, d.followed_by) if q]
+    assert all('{job="sshd"}' in q for q in queries)
 
 
 def test_detect_reports_alerts(monkeypatch, capsys):
     hit = {"metric": {"src_ip": "10.0.0.5"}, "value": [0, "12"]}
     monkeypatch.setattr(cli, "query_loki", lambda url, query: [hit] if ">= 10" in query else [])
+    monkeypatch.setattr(cli, "query_events", lambda url, query, seconds: [])
     assert cli.main(["detect", "--rules", str(RULES)]) == 1
     expected = "[HIGH] SSH Brute Force (T1110.001) src_ip=10.0.0.5 count=12\n"
     assert capsys.readouterr().out == expected
@@ -40,6 +43,7 @@ def test_detect_reports_alerts(monkeypatch, capsys):
 
 def test_detect_without_alerts(monkeypatch, capsys):
     monkeypatch.setattr(cli, "query_loki", lambda url, query: [])
+    monkeypatch.setattr(cli, "query_events", lambda url, query, seconds: [])
     assert cli.main(["detect", "--rules", str(RULES)]) == 0
     assert capsys.readouterr().out == "no alerts\n"
 

@@ -1,0 +1,35 @@
+title: Successful SSH Login
+id: 7d2f9a64-1c3b-4f7e-8b52-9e0a4c6d1f38
+name: ssh_successful_login
+status: experimental
+description: One successful SSH login. Normal by itself, so another rule orders it after a brute force.
+logsource:
+  product: linux
+  service: sshd
+detection:
+  selection:
+    event: login
+  condition: selection
+level: informational
+---
+title: SSH Login After Brute Force
+id: c4a81e05-6b97-4d2a-a3f1-58d09b7e2c14
+status: experimental
+description: >-
+  One address fails to log in at least 10 times and then logs in, all within 5 minutes.
+  The password was probably guessed.
+tags:
+  - attack.credential-access
+  - attack.t1110.001
+  - attack.initial-access
+  - attack.t1078
+falsepositives:
+  - A person or script that keeps retrying an old password and is then given the new one
+  - A shared gateway where one person's failures are followed by another person's login
+correlation:
+  type: temporal_ordered
+  rules: [ssh_brute_force, ssh_successful_login]
+  group-by: [src_ip]
+  timespan: 5m
+  generate: true
+level: critical

@@ -3,17 +3,58 @@
 import argparse
 import json
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 from soclab import rules
 
+# Loki refuses to return more log lines than this from one query by default.
+EVENT_LIMIT = 5000
 
-def query_loki(base_url: str, query: str) -> list[dict]:
-    url = f"{base_url}/loki/api/v1/query?" + urllib.parse.urlencode({"query": query})
+
+def get(base_url: str, endpoint: str, **params) -> list[dict]:
+    url = f"{base_url}/loki/api/v1/{endpoint}?" + urllib.parse.urlencode(params)
     with urllib.request.urlopen(url, timeout=10) as response:
         return json.load(response)["data"]["result"]
+
+
+def query_loki(base_url: str, query: str, at: int | None = None) -> list[dict]:
+    """Run a metric query, now or at a time given in nanoseconds."""
+    return get(base_url, "query", query=query, **({} if at is None else {"time": at}))
+
+
+def query_events(base_url: str, query: str, seconds: int) -> list[tuple[int, dict]]:
+    """Return (nanoseconds, labels) for each matching event of the last `seconds`, oldest first."""
+    end = time.time_ns()
+    streams = get(
+        base_url,
+        "query_range",
+        query=query,
+        start=end - seconds * 1_000_000_000,
+        end=end,
+        limit=EVENT_LIMIT,
+    )
+    events = [(int(at), stream["stream"]) for stream in streams for at, _ in stream["values"]]
+    if len(events) >= EVENT_LIMIT:
+        raise ValueError(f"{EVENT_LIMIT} or more events to check, so some could be missing")
+    return sorted(events, key=lambda event: event[0])
+
+
+def check_ordered(base_url: str, detection: rules.Detection) -> list[dict]:
+    """Find events that came after the first step of an ordered rule already matched."""
+    found = {}
+    for at, event in query_events(base_url, detection.followed_by, detection.window_seconds):
+        # The first step's query, evaluated as of this event, sees only what came before it.
+        for result in query_loki(base_url, detection.query, at):
+            if result["metric"].items() <= event.items():
+                labels = dict(result["metric"])
+                if "user" in event:
+                    labels["user"] = event["user"]
+                key = tuple(sorted(labels.items()))
+                found.setdefault(key, {"metric": labels, "value": result["value"]})
+    return list(found.values())
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -34,10 +75,17 @@ def main(argv: list[str] | None = None) -> int:
     alerts = 0
     for detection in detections:
         if args.command == "queries":
-            print(f"# {detection.title}\n{detection.query}\n")
+            print(f"# {detection.title}\n{detection.query}")
+            if detection.followed_by:
+                print("# ... already matching at the time of one of these:")
+                print(detection.followed_by)
+            print()
             continue
         try:
-            results = query_loki(args.loki, detection.query)
+            if detection.followed_by:
+                results = check_ordered(args.loki, detection)
+            else:
+                results = query_loki(args.loki, detection.query)
         except (OSError, ValueError, KeyError) as error:
             print(f"can't run {detection.title!r}: {error}", file=sys.stderr)
             return 2
