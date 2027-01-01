@@ -29,8 +29,16 @@ case "${1:-}" in
         login analyst Winter2026
         login analyst winter2026 && echo "logged in"
         ;;
+    old-password)
+        # Normal login, then a script that keeps using an old password. This trips the
+        # brute force rule, but no login follows the failures.
+        login analyst winter2026 && echo "logged in"
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            login analyst winter2025
+        done
+        ;;
     *)
-        echo "usage: attack brute-force | password-spray | typo" >&2
+        echo "usage: attack brute-force | password-spray | typo | old-password" >&2
         exit 2
         ;;
 esac

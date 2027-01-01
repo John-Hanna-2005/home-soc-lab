@@ -46,5 +46,7 @@ scenario() {
 "${compose[@]}" run --rm --no-deps -T collector test /etc/vector/vector.yaml
 scenario typo 3
 scenario brute-force 12 "SSH Brute Force" "SSH Login After Brute Force"
+# The same two kinds of event the other way round: the login comes first.
+scenario old-password 13 "SSH Brute Force"
 scenario password-spray 8 "SSH Password Spraying"
 echo "all scenarios passed"
