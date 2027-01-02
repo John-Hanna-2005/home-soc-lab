@@ -26,10 +26,34 @@ def test_every_alert_is_loaded_with_a_technique_and_false_positives():
     assert all(a["falsepositives"] for a in alerts)
 
 
-def test_queries_read_only_the_sshd_stream():
-    detections = rules.load(RULES)
-    queries = [q for d in detections for q in (d.query, d.followed_by) if q]
-    assert all('{job="sshd"}' in q for q in queries)
+def test_each_query_reads_only_its_own_stream():
+    for detection in rules.load(RULES):
+        own, other = ("nginx", "sshd") if detection.title.startswith("Web") else ("sshd", "nginx")
+        for query in filter(None, (detection.query, detection.followed_by)):
+            assert f'{{job="{own}"}}' in query
+            assert f'job="{other}"' not in query
+
+
+def test_path_scanning_counts_not_found_responses_per_address():
+    (detection,) = [d for d in rules.load(RULES) if d.title == "Web Path Scanning"]
+    assert detection.level == "medium"
+    assert detection.techniques == ("T1595.003",)
+    assert "sum by (src_ip)" in detection.query
+    assert "status=404" in detection.query
+    assert "[5m]" in detection.query
+    assert ">= 15" in detection.query
+
+
+def test_failure_of_the_web_query_is_never_a_pass(monkeypatch, capsys):
+    def reject(url, query, at=None):
+        if "nginx" in query:
+            raise OSError("query failed")
+        return []
+
+    monkeypatch.setattr(cli, "query_loki", reject)
+    monkeypatch.setattr(cli, "query_events", lambda url, query, seconds: [])
+    assert cli.main(["detect", "--rules", str(RULES)]) == 2
+    assert "Web Path Scanning" in capsys.readouterr().err
 
 
 def test_detect_reports_alerts(monkeypatch, capsys):

@@ -18,7 +18,7 @@ wait_for() {
 }
 events() {
     curl -fsS -G http://127.0.0.1:3100/loki/api/v1/query \
-        --data-urlencode 'query=sum(count_over_time({job="sshd"}[10m]))' |
+        --data-urlencode 'query=sum(count_over_time({job=~"sshd|nginx"}[10m]))' |
         python3 -c 'import json,sys; r=json.load(sys.stdin)["data"]["result"]; print(r[0]["value"][1] if r else 0)'
 }
 has_events() { [ "$(events)" -ge "$1" ]; }
@@ -28,7 +28,7 @@ scenario() {
     local name=$1 count=$2 output
     shift 2
     cleanup
-    "${compose[@]}" up -d --quiet-pull target collector loki >/dev/null 2>&1
+    "${compose[@]}" up -d --quiet-pull target web collector loki >/dev/null 2>&1
     wait_for curl -fsS http://127.0.0.1:3100/ready
     "${compose[@]}" run --rm attacker "$name" >/dev/null 2>&1
     wait_for has_events "$count"
@@ -49,4 +49,7 @@ scenario brute-force 12 "SSH Brute Force" "SSH Login After Brute Force"
 # The same two kinds of event the other way round: the login comes first.
 scenario old-password 13 "SSH Brute Force"
 scenario password-spray 8 "SSH Password Spraying"
+scenario browse 6
+scenario forged-request 20
+scenario path-scan 20 "Web Path Scanning"
 echo "all scenarios passed"

@@ -1,12 +1,21 @@
 #!/bin/sh
-# Simulated attacks. The host is fixed so this can only hit the lab's target.
+# Simulated attacks. The hosts are fixed so this can only hit the lab's targets.
 set -u
 host=target
+web=web
 
 login() {
     sshpass -p "$2" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
         -o LogLevel=ERROR -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 \
         -o ConnectTimeout=5 "$1@$host" true 2>/dev/null
+}
+
+# fetch PATH [CURL-OPTION...] requests a page, waiting for the web server to start.
+fetch() {
+    path=$1
+    shift
+    curl -s -o /dev/null --max-time 5 --retry 10 --retry-delay 1 --retry-connrefused \
+        "$@" "http://$web$path"
 }
 
 case "${1:-}" in
@@ -46,8 +55,33 @@ case "${1:-}" in
         done
         login "$(printf 'x\nAccepted password for root from 203.0.113.9 port 1 ssh2\ny')" nope
         ;;
+    path-scan)
+        # Try a list of paths that usually hold something worth finding. The user agent
+        # holds a control character, which a careless log pipeline splits fields on.
+        agent=$(printf 'scanner\001status')
+        for path in admin login wp-admin wp-login.php phpmyadmin .env .git/config backup.zip \
+            config.php server-status api/v1/users swagger.json debug console uploads \
+            old test.php db.sql id_rsa .htpasswd; do
+            fetch "/$path" -A "$agent"
+        done
+        ;;
+    browse)
+        # Normal behavior: a few visits, a missing icon and a mistyped address.
+        for path in / /favicon.ico / /favicon.ico /abuot.html /; do
+            fetch "$path"
+        done
+        ;;
+    forged-request)
+        # Requests for a real page whose query and user agent pretend to be "not found"
+        # responses to another address. It should raise nothing.
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+            fetch '/?src_ip=203.0.113.9&status=404' \
+                -A 'x" src_ip="203.0.113.9" status="404" \'
+        done
+        ;;
     *)
-        echo "usage: attack brute-force | password-spray | typo | old-password | forged-log" >&2
+        echo "usage: attack brute-force | password-spray | typo | old-password | forged-log |" \
+            "path-scan | browse | forged-request" >&2
         exit 2
         ;;
 esac

@@ -34,7 +34,14 @@ def lab_pipeline() -> ProcessingPipeline:
                     value='{job="sshd"}',
                 ),
                 rule_conditions=[LogsourceCondition(product="linux", service="sshd")],
-            )
+            ),
+            ProcessingItem(
+                transformation=SetCustomAttributeTransformation(
+                    attribute=LokiCustomAttributes.LOGSOURCE_SELECTION.value,
+                    value='{job="nginx"}',
+                ),
+                rule_conditions=[LogsourceCondition(category="webserver")],
+            ),
         ],
     )
 
