@@ -1,4 +1,4 @@
-# The target and attacker sit on a network with no route out, so simulated
+# The targets and the attacker sit on a network with no route out, so simulated
 # attacks can't reach anything outside the lab.
 services:
   target:
@@ -6,12 +6,18 @@ services:
     networks: [lab]
     volumes: ["logs:/var/log/lab"]
 
+  web:
+    build: web
+    networks: [lab]
+    volumes: ["weblogs:/var/log/lab"]
+
   collector:
     image: docker.io/timberio/vector:0.45.0-alpine
     command: ["--config", "/etc/vector/vector.yaml"]
     volumes:
       - ./collector/vector.yaml:/etc/vector/vector.yaml:ro,z
       - logs:/var/log/lab:ro
+      - weblogs:/var/log/web:ro
     networks: [monitoring]
     depends_on: [loki]
 
@@ -47,3 +53,4 @@ networks:
 
 volumes:
   logs:
+  weblogs:

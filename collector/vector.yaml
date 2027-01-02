@@ -1,10 +1,13 @@
-# Turns sshd's log lines into structured events and sends them to Loki.
+# Turns sshd's and nginx's log lines into structured events and sends them to Loki.
 data_dir: /var/lib/vector
 
 sources:
   sshd_log:
     type: file
     include: [/var/log/lab/sshd.log]
+  web_log:
+    type: file
+    include: [/var/log/web/access.log]
 
 transforms:
   sshd_events:
@@ -32,6 +35,28 @@ transforms:
       }
       .message = encode_logfmt(fields)
 
+  web_events:
+    type: remap
+    inputs: [web_log]
+    drop_on_abort: true
+    source: |
+      # The path and user agent are attacker input. nginx writes them as JSON strings,
+      # and only the fields named here are kept. The client's values are quoted and escaped,
+      # because encode_logfmt leaves some control characters bare, and Loki splits fields
+      # on them, cutting the value short. nginx chooses the address and status itself, and they stay unquoted so that
+      # the queries' line filters, such as `status=404`, match.
+      request, err = parse_json(.message)
+      if err != null {
+        abort
+      }
+      .message = join!([
+        "src_ip=" + string!(request.src_ip),
+        "status=" + string!(request.status),
+        "method=" + encode_json(request.method),
+        "path=" + encode_json(request.path),
+        "user_agent=" + encode_json(request.user_agent),
+      ], " ")
+
 sinks:
   loki:
     type: loki
@@ -43,8 +68,55 @@ sinks:
       job: sshd
     batch:
       timeout_secs: 1
+  loki_web:
+    type: loki
+    inputs: [web_events]
+    endpoint: http://loki:3100
+    encoding:
+      codec: text
+    labels:
+      job: nginx
+    batch:
+      timeout_secs: 1
 
 tests:
+  - name: web request
+    inputs:
+      - insert_at: web_events
+        type: log
+        log_fields:
+          message: '{"src_ip":"10.0.0.5","method":"GET","path":"/admin","status":"404","user_agent":"curl/8"}'
+    outputs:
+      - extract_from: web_events
+        conditions:
+          - type: vrl
+            source: |
+              f = parse_logfmt!(.message)
+              assert_eq!(f.src_ip, "10.0.0.5")
+              assert_eq!(f.path, "/admin")
+              assert_eq!(f.status, "404")
+  - name: a user agent can't add fields or leave control characters bare
+    inputs:
+      - insert_at: web_events
+        type: log
+        log_fields:
+          message: '{"src_ip":"10.0.0.5","method":"GET","path":"/","status":"200","user_agent":"a\u0001status\" status=404"}'
+    outputs:
+      - extract_from: web_events
+        conditions:
+          - type: vrl
+            source: |
+              message = string!(.message)
+              assert!(!match(message, r'[\x00-\x1f]'))
+              assert!(ends_with(message, s' user_agent="a\u0001status\" status=404"'))
+              assert!(starts_with(message, "src_ip=10.0.0.5 status=200 "))
+  - name: a web log line that isn't JSON is dropped
+    inputs:
+      - insert_at: web_events
+        type: log
+        log_fields:
+          message: "10.0.0.5 - - GET /admin 404"
+    no_outputs_from: [web_events]
   - name: failed login
     inputs:
       - insert_at: sshd_events
